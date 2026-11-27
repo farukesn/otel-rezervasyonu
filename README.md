@@ -5,7 +5,7 @@
   değiştirin; rozet testlerinizin son durumunu gösterir.
 -->
 
-# <Proje adı>
+# Otel Rezervasyonu
 
 ![Testler](https://github.com/<kullanici>/<repo>/actions/workflows/test.yml/badge.svg)
 
