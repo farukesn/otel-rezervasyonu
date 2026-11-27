@@ -9,9 +9,9 @@
 
 ![Testler](https://github.com/<kullanici>/<repo>/actions/workflows/test.yml/badge.svg)
 
-<İki üç cümle: bu uygulama ne yapar, kimin işine yarar?>
+Bu konsol uygulaması; otel odalarının (standart, süit vb.) kapasite, müsaitlik ve sezonluk/erken rezervasyon fiyatlandırma kurallarına göre rezervasyon ve iptal işlemlerini yönetir.
 
-**Alan:** <seçtiğiniz alan> · **Geliştiren:** <adınız ya da GitHub kullanıcı adınız>
+**Alan:** <seçtiğiniz alan> · **Geliştiren:** Faruk Esen
 
 İleri Programlama I (C# · .NET 10) dersinin dönem projesi olarak geliştirildi.
 
