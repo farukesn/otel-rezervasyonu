@@ -1,17 +1,10 @@
-<!--
-  BU DOSYA BİR TASLAKTIR. Köşeli parantez < > içindeki her yeri kendi
-  projenize göre doldurun, bu yorum bloğunu silin.
-  Rozetteki <kullanici> ve <repo> kısımlarını kendi GitHub adresinizle
-  değiştirin; rozet testlerinizin son durumunu gösterir.
--->
-
 # Otel Rezervasyonu
 
-![Testler](https://github.com/<kullanici>/<repo>/actions/workflows/test.yml/badge.svg)
+![Testler](https://github.com/farukesn/otel-rezervasyonu/actions/workflows/test.yml/badge.svg)
 
-Bu konsol uygulaması; otel odalarının (standart, süit vb.) kapasite, müsaitlik ve sezonluk/erken rezervasyon fiyatlandırma kurallarına göre rezervasyon ve iptal işlemlerini yönetir.
+Bu konsol uygulaması; otel odalarının (*Standart, Lüks, Suit* ve *Şehir / Deniz Manzaralı*), misafir kayıtlarının, tarih ve kapasite uygunluğunun, dinamik fiyatlandırma kurallarının ve konaklama süreçlerinin (*rezervasyon, giriş, çıkış, iptal*) yönetimini sağlar.
 
-**Alan:** <seçtiğiniz alan> · **Geliştiren:** Faruk Esen
+**Alan:** Otel Rezervasyonu · **Geliştiren:** Faruk Esen
 
 İleri Programlama I (C# · .NET 10) dersinin dönem projesi olarak geliştirildi.
 
@@ -19,35 +12,52 @@ Bu konsol uygulaması; otel odalarının (standart, süit vb.) kapasite, müsait
 
 .NET 10 SDK gerekir (`dotnet --version`).
 
-```
+```bash
 dotnet run --project src/Uygulama
 ```
 
 Testler:
 
-```
+```bash
 dotnet test
 ```
 
 ## Örnek kullanım
 
-<Uygulamanın bir çalıştırmasının konsol çıktısını buraya yapıştırın.>
+```text
+=== Otel Rezervasyon Sistemi ===
+1) Oda Ekle
+2) Odaları Listele
+3) Misafir Kaydet
+4) Misafirleri Listele
+5) Müsait Oda Ara
+6) Rezervasyon Oluştur
+7) Giriş / Çıkış / İptal İşlemleri
+8) Raporlar
+0) Çıkış
+Seçiminiz: 6
 
-```
-<konsol çıktısı>
+Oda No: 204
+Misafir Kimlik No: 12345678901
+Kişi Sayısı: 2
+Giriş Tarihi (yyyy-AA-gg): 2026-12-15
+Çıkış Tarihi (yyyy-AA-gg): 2026-12-19
+[UYARI] Seçilen tarihlerde aktif oda doluluk oranı %80 eşiğini aştı!
+Rezervasyon oluşturuldu: #RZ-1001 | Oda 204 (Lüks, Deniz Manzaralı) | 4 Gece | Toplam: 12.160,00 TL
 ```
 
 ## Mimari
 
 | Proje | Sorumluluk |
 | ----- | ---------- |
-| `src/Cekirdek` | <Kayıtlarınız, servisleriniz, olaylarınız> |
-| `src/Altyapi` | JSON dosya deposu <ve eklediğiniz başka şeyler> |
-| `src/Uygulama` | Konsol menüsü, DI kayıtları, `appsettings.json` |
-| `tests/Testler` | xUnit testleri |
+| `src/Cekirdek` | Kayıt tipleri (`Oda`, `Misafir`, `Rezervasyon`), ayar modeli (`OtelAyarlari`), iş servisleri, fiyatlandırma kuralları, `DolulukEsigiAsildi` olayı, LINQ raporları, `IDepo<T>` ve `Sonuc<T>` |
+| `src/Altyapi` | `IDepo<T>` arayüzünün JSON dosya sistemi gerçekleştirmesi (`JsonDepo<T>`) ve `DepoAyarlari` |
+| `src/Uygulama` | Konsol menüsü (`Menu`), bağımlılık enjeksiyonu bileşim kökü (`Program.cs`) ve `appsettings.json` |
+| `tests/Testler` | Bellek içi sahte depo ve sahte saat (`TimeProvider`) ile izole xUnit birim testleri |
 
-<Bir iki paragraf: hangi servis neyi yapıyor, başarısızlıkları nasıl
-ele aldınız (istisna, Try kalıbı, Sonuc<T>), neden?>
+`Cekirdek` katmanında üç temel servis yer alır: `OdaServisi` oda tanımlama, listeleme ve bakım durumu işlemlerini; `MisafirServisi` misafir kaydı açma, mükerrer kimlik/telefon denetimi ve misafir listeleme işlemlerini; `RezervasyonServisi` ise tarih/kapasite çakışma kontrolünü, oda sınıfı (*Standart, Lüks, Suit*), manzara (*Şehir, Deniz*) ve konaklama süresine bağlı desen eşlemeli fiyat hesabını, konaklama durum geçişlerini ve raporları yürütür. Servisler dış dünyaya doğrudan bağlanmaz; `IDepo<T>`, `TimeProvider`, `IOptions<OtelAyarlari>` ve `ILogger<T>` bağımlılıklarını kurucularından alır.
+
+Hata yönetiminde programcı ve ham girdi hataları ile olağan iş kuralı ihlalleri birbirinden ayrılmıştır. `null` veya boş metinler ile sıfır/negatif kapasite ve ücret gibi geçersiz argümanlar metot başında koruma cümleleriyle (`ArgumentException` ailesi) reddedilir. Buna karşılık aynı oda numarasının zaten kayıtlı olması, odanın bakımda olması, tarih çakışması, kapasite aşımı veya geçersiz durum geçişi gibi olağan iş akışı durumlarında istisna fırlatılmaz; başarısızlık nedeni `Sonuc<T>` (`Basarili<T>` / `Hatali<T>`) ile değer olarak döndürülür.
 
 ## Yapay zekâ kullanımı
 
