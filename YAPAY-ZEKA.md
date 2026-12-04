@@ -15,7 +15,7 @@ bir satır ekleyin. Commit'lerinizle aynı gün yazın; sonradan hatırlamak zor
 
 | Tarih | Araç | Ne istedim | Ne aldım | Ne yaptım: kabul / düzelttim / reddettim, neden | Nasıl doğruladım |
 | ----- | ---- | ---------- | -------- | ----------------------------------------------- | ---------------- |
-| <gg.aa> | <araç adı> | <kısa özet> | <kısa özet> | <kısa açıklama> | <test, çalıştırma, belge> |
+| 04.12 | Antigravity | Otel rezervasyonu alanı için kayıt tipleri (`Oda`, `Misafir`, `Rezervasyon`), kurallar ve ilk model testlerinin tasarlanması | İlk öneride yalnızca `Oda` ve `Rezervasyon` vardı ve oda tipi tek boyutluydu (*Tek Kişilik / Çift Kişilik / Suit*) | **Düzelttim:** Misafirlerin ayrıca listelenebilmesi için `Misafir` ayrı bir `record` yapıldı; odalarda kapasite sayısal tutularak fiyatı etkileyen `OdaSinifi` (*Standart, Lüks, Suit*) ve `ManzaraTipi` (*Şehir, Deniz*) ayrı `enum` özelliklerine bölündü; kuruculara koruma cümleleri eklendi | `dotnet test` ile değer eşitliği, `with` değiştirilemezliği, sınır koruma cümleleri ve `JsonDepo<Oda>` okuma/yazma testlerinin tamamı geçti |
 
 ## Değişiklik isteği
 
