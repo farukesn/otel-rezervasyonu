@@ -1,15 +1,10 @@
+using System.Globalization;
+using Cekirdek;
 using Microsoft.Extensions.Logging;
 
 namespace Uygulama;
 
-// Konsol menüsü. Yalnızca kullanıcıyla konuşur: girdiyi okur, servisi
-// çağırır, sonucu yazar. İş kuralı BURADA DEĞİL, Cekirdek'teki servislerde
-// durur; böylece kurallar konsol olmadan test edilebilir.
-//
-// TODO: Kendi servislerinizi kurucuya parametre olarak ekleyin; DI kabı
-// onları kendisi verir. Örnek:
-//   public sealed class Menu(RezervasyonServisi rezervasyonlar, ILogger<Menu> gunluk)
-public sealed class Menu(ILogger<Menu> gunluk)
+public sealed class Menu(OdaServisi odalar, ILogger<Menu> gunluk)
 {
     public async Task CalistirAsync(CancellationToken iptal)
     {
@@ -18,27 +13,167 @@ public sealed class Menu(ILogger<Menu> gunluk)
         while (!iptal.IsCancellationRequested)
         {
             Console.WriteLine();
-            Console.WriteLine("1) (TODO: ilk menü maddeniz)");
+            Console.WriteLine("=== Otel Rezervasyon Sistemi ===");
+            Console.WriteLine("1) Oda Ekle");
+            Console.WriteLine("2) Odaları Listele");
+            Console.WriteLine("3) Oda Bakım Durumu Değiştir");
             Console.WriteLine("0) Çıkış");
             Console.Write("Seçiminiz: ");
 
             string? secim = Console.ReadLine();
-            if (secim is null or "0")   // null: girdi akışı kapandı
+            if (secim is null or "0")
                 break;
 
             switch (secim.Trim())
             {
-                // TODO: case "1": await rezervasyonlar.ListeleAsync(iptal); ...
+                case "1":
+                    await OdaEkleEkraniAsync(iptal);
+                    break;
+                case "2":
+                    await OdalariListeleEkraniAsync(iptal);
+                    break;
+                case "3":
+                    await OdaDurumDegistirEkraniAsync(iptal);
+                    break;
                 default:
                     Console.WriteLine("Geçersiz seçim.");
                     break;
             }
-
-            // Servis çağrılarınız await ile yapılacağı için metot async.
-            // Kendi maddelerinizi ekleyince bu satırı silin.
-            await Task.CompletedTask;
         }
 
         gunluk.LogInformation("Uygulama kapanıyor");
     }
+
+    private async Task OdaEkleEkraniAsync(CancellationToken iptal)
+    {
+        Console.Write("Oda Numarası: ");
+        if (!int.TryParse(Console.ReadLine(), CultureInfo.InvariantCulture, out int numara) || numara <= 0)
+        {
+            Console.WriteLine("Hata: Oda numarası pozitif bir tam sayı olmalıdır.");
+            return;
+        }
+
+        Console.WriteLine("Oda Sınıfı: 1) Standart  2) Lüks  3) Suit");
+        Console.Write("Seçiminiz: ");
+        OdaSinifi? sinif = Console.ReadLine()?.Trim() switch
+        {
+            "1" => OdaSinifi.Standart,
+            "2" => OdaSinifi.Luks,
+            "3" => OdaSinifi.Suit,
+            _ => null,
+        };
+        if (sinif is null)
+        {
+            Console.WriteLine("Hata: Geçersiz oda sınıfı seçimi.");
+            return;
+        }
+
+        Console.WriteLine("Manzara Tipi: 1) Şehir Manzaralı  2) Deniz Manzaralı");
+        Console.Write("Seçiminiz: ");
+        ManzaraTipi? manzara = Console.ReadLine()?.Trim() switch
+        {
+            "1" => ManzaraTipi.Sehir,
+            "2" => ManzaraTipi.Deniz,
+            _ => null,
+        };
+        if (manzara is null)
+        {
+            Console.WriteLine("Hata: Geçersiz manzara seçimi.");
+            return;
+        }
+
+        Console.Write("Kapasite (kişi sayısı): ");
+        if (!int.TryParse(Console.ReadLine(), CultureInfo.InvariantCulture, out int kapasite) || kapasite <= 0)
+        {
+            Console.WriteLine("Hata: Kapasite en az 1 olmalıdır.");
+            return;
+        }
+
+        Console.Write("Gecelik Taban Ücret (TL): ");
+        string? ucretMetni = Console.ReadLine()?.Trim().Replace(',', '.');
+        if (!decimal.TryParse(ucretMetni, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal tabanUcret) || tabanUcret <= 0)
+        {
+            Console.WriteLine("Hata: Geçerli ve pozitif bir ücret giriniz.");
+            return;
+        }
+
+        Sonuc<Oda> sonuc = await odalar.EkleAsync(numara, sinif.Value, manzara.Value, kapasite, tabanUcret, iptal);
+
+        string mesaj = sonuc switch
+        {
+            Basarili<Oda>(var oda) => $"Oda eklendi: #{oda.Numara} | {SinifMetni(oda.Sinif)} | {ManzaraMetni(oda.Manzara)} | {oda.Kapasite} Kişilik | {FiyatMetni(oda.TabanUcret)} TL",
+            Hatali<Oda>(var neden) => $"İşlem başarısız: {neden}",
+            _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
+        };
+        Console.WriteLine(mesaj);
+    }
+
+    private async Task OdalariListeleEkraniAsync(CancellationToken iptal)
+    {
+        var liste = await odalar.ListeleAsync(iptal);
+        if (liste.Count == 0)
+        {
+            Console.WriteLine("Henüz kayıtlı oda bulunmuyor.");
+            return;
+        }
+
+        Console.WriteLine("--- Kayıtlı Odalar ---");
+        foreach (var oda in liste)
+        {
+            string durum = oda.Durum == OdaDurumu.Aktif ? "Aktif" : "Bakımda";
+            Console.WriteLine(
+                $"Oda {oda.Numara} | {SinifMetni(oda.Sinif)} | {ManzaraMetni(oda.Manzara)} | {oda.Kapasite} Kişi | Gecelik: {FiyatMetni(oda.TabanUcret)} TL | Durum: {durum}");
+        }
+    }
+
+    private async Task OdaDurumDegistirEkraniAsync(CancellationToken iptal)
+    {
+        Console.Write("Durumu değiştirilecek Oda Numarası: ");
+        if (!int.TryParse(Console.ReadLine(), CultureInfo.InvariantCulture, out int numara) || numara <= 0)
+        {
+            Console.WriteLine("Hata: Geçerli bir oda numarası giriniz.");
+            return;
+        }
+
+        Console.WriteLine("Yeni Durum: 1) Aktif (Kullanıma Aç)  2) Bakımda (Bakıma Al)");
+        Console.Write("Seçiminiz: ");
+        OdaDurumu? yeniDurum = Console.ReadLine()?.Trim() switch
+        {
+            "1" => OdaDurumu.Aktif,
+            "2" => OdaDurumu.Bakimda,
+            _ => null,
+        };
+        if (yeniDurum is null)
+        {
+            Console.WriteLine("Hata: Geçersiz durum seçimi.");
+            return;
+        }
+
+        Sonuc<Oda> sonuc = await odalar.DurumDegistirAsync(numara, yeniDurum.Value, iptal);
+        string mesaj = sonuc switch
+        {
+            Basarili<Oda>(var oda) => $"Oda #{oda.Numara} durumu '{(oda.Durum == OdaDurumu.Aktif ? "Aktif" : "Bakımda")}' olarak güncellendi.",
+            Hatali<Oda>(var neden) => $"İşlem başarısız: {neden}",
+            _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
+        };
+        Console.WriteLine(mesaj);
+    }
+
+    private static string SinifMetni(OdaSinifi sinif) => sinif switch
+    {
+        OdaSinifi.Standart => "Standart",
+        OdaSinifi.Luks => "Lüks",
+        OdaSinifi.Suit => "Suit",
+        _ => sinif.ToString(),
+    };
+
+    private static string ManzaraMetni(ManzaraTipi manzara) => manzara switch
+    {
+        ManzaraTipi.Sehir => "Şehir Manzaralı",
+        ManzaraTipi.Deniz => "Deniz Manzaralı",
+        _ => manzara.ToString(),
+    };
+
+    private static string FiyatMetni(decimal tutar)
+        => tutar.ToString("N2", CultureInfo.GetCultureInfo("tr-TR"));
 }
