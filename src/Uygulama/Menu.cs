@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Uygulama;
 
-public sealed class Menu(OdaServisi odalar, ILogger<Menu> gunluk)
+public sealed class Menu(OdaServisi odalar, MisafirServisi misafirler, ILogger<Menu> gunluk)
 {
     public async Task CalistirAsync(CancellationToken iptal)
     {
@@ -17,6 +17,8 @@ public sealed class Menu(OdaServisi odalar, ILogger<Menu> gunluk)
             Console.WriteLine("1) Oda Ekle");
             Console.WriteLine("2) Odaları Listele");
             Console.WriteLine("3) Oda Bakım Durumu Değiştir");
+            Console.WriteLine("4) Misafir Kaydet");
+            Console.WriteLine("5) Misafirleri Listele");
             Console.WriteLine("0) Çıkış");
             Console.Write("Seçiminiz: ");
 
@@ -34,6 +36,12 @@ public sealed class Menu(OdaServisi odalar, ILogger<Menu> gunluk)
                     break;
                 case "3":
                     await OdaDurumDegistirEkraniAsync(iptal);
+                    break;
+                case "4":
+                    await MisafirKaydetEkraniAsync(iptal);
+                    break;
+                case "5":
+                    await MisafirleriListeleEkraniAsync(iptal);
                     break;
                 default:
                     Console.WriteLine("Geçersiz seçim.");
@@ -157,6 +165,59 @@ public sealed class Menu(OdaServisi odalar, ILogger<Menu> gunluk)
             _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
         };
         Console.WriteLine(mesaj);
+    }
+
+    private async Task MisafirKaydetEkraniAsync(CancellationToken iptal)
+    {
+        Console.Write("Kimlik / Pasaport No: ");
+        string? kimlikNo = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(kimlikNo))
+        {
+            Console.WriteLine("Hata: Kimlik veya pasaport numarası boş bırakılamaz.");
+            return;
+        }
+
+        Console.Write("Ad Soyad: ");
+        string? adSoyad = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(adSoyad))
+        {
+            Console.WriteLine("Hata: Ad ve soyad boş bırakılamaz.");
+            return;
+        }
+
+        Console.Write("Telefon Numarası: ");
+        string? telefon = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(telefon))
+        {
+            Console.WriteLine("Hata: Telefon numarası boş bırakılamaz.");
+            return;
+        }
+
+        Sonuc<Misafir> sonuc = await misafirler.KaydetAsync(kimlikNo, adSoyad, telefon, iptal);
+
+        string mesaj = sonuc switch
+        {
+            Basarili<Misafir>(var misafir) => $"Misafir kaydedildi: {misafir.AdSoyad} | Kimlik: {misafir.KimlikNo} | Tel: {misafir.Telefon}",
+            Hatali<Misafir>(var neden) => $"İşlem başarısız: {neden}",
+            _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
+        };
+        Console.WriteLine(mesaj);
+    }
+
+    private async Task MisafirleriListeleEkraniAsync(CancellationToken iptal)
+    {
+        var liste = await misafirler.ListeleAsync(iptal);
+        if (liste.Count == 0)
+        {
+            Console.WriteLine("Henüz kayıtlı misafir bulunmuyor.");
+            return;
+        }
+
+        Console.WriteLine($"--- Kayıtlı Misafirler ({liste.Count}) ---");
+        foreach (var misafir in liste)
+        {
+            Console.WriteLine($"{misafir.AdSoyad} | Kimlik: {misafir.KimlikNo} | Tel: {misafir.Telefon}");
+        }
     }
 
     private static string SinifMetni(OdaSinifi sinif) => sinif switch

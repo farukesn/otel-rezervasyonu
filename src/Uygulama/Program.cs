@@ -23,6 +23,7 @@ builder.Logging.AddSimpleConsole(o => o.SingleLine = true);
 builder.Services.Configure<DepoAyarlari>(builder.Configuration.GetSection("Depo"));
 builder.Services.AddSingleton(typeof(IDepo<>), typeof(JsonDepo<>));
 builder.Services.AddSingleton<OdaServisi>();
+builder.Services.AddSingleton<MisafirServisi>();
 builder.Services.AddSingleton<Menu>();
 
 using var host = builder.Build();
