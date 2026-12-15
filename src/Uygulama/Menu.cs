@@ -109,7 +109,8 @@ public sealed class Menu(OdaServisi odalar, MisafirServisi misafirler, ILogger<M
 
         string mesaj = sonuc switch
         {
-            Basarili<Oda>(var oda) => $"Oda eklendi: #{oda.Numara} | {SinifMetni(oda.Sinif)} | {ManzaraMetni(oda.Manzara)} | {oda.Kapasite} Kişilik | {FiyatMetni(oda.TabanUcret)} TL",
+            Basarili<Oda>(var oda) =>
+                $"Oda eklendi: #{oda.Numara} | {SinifMetni(oda.Sinif)} | {ManzaraMetni(oda.Manzara)} | {oda.Kapasite} Kişilik | Taban: {FiyatMetni(oda.TabanUcret)} TL | Gecelik Net: {FiyatMetni(FiyatHesaplayici.GecelikNetUcret(oda))} TL",
             Hatali<Oda>(var neden) => $"İşlem başarısız: {neden}",
             _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
         };
@@ -129,8 +130,9 @@ public sealed class Menu(OdaServisi odalar, MisafirServisi misafirler, ILogger<M
         foreach (var oda in liste)
         {
             string durum = oda.Durum == OdaDurumu.Aktif ? "Aktif" : "Bakımda";
+            decimal gecelikNet = FiyatHesaplayici.GecelikNetUcret(oda);
             Console.WriteLine(
-                $"Oda {oda.Numara} | {SinifMetni(oda.Sinif)} | {ManzaraMetni(oda.Manzara)} | {oda.Kapasite} Kişi | Gecelik: {FiyatMetni(oda.TabanUcret)} TL | Durum: {durum}");
+                $"Oda {oda.Numara} | {SinifMetni(oda.Sinif)} | {ManzaraMetni(oda.Manzara)} | {oda.Kapasite} Kişi | Taban: {FiyatMetni(oda.TabanUcret)} TL | Net: {FiyatMetni(gecelikNet)} TL | Durum: {durum}");
         }
     }
 
