@@ -27,6 +27,7 @@ builder.Services.AddSingleton(typeof(IDepo<>), typeof(JsonDepo<>));
 builder.Services.AddSingleton<TarihDenetleyicisi>();
 builder.Services.AddSingleton<OdaServisi>();
 builder.Services.AddSingleton<MisafirServisi>();
+builder.Services.AddSingleton<RezervasyonServisi>();
 builder.Services.AddSingleton<Menu>();
 
 using var host = builder.Build();
