@@ -16,3 +16,13 @@ public sealed class BellekDepo<T> : IDepo<T>
         return Task.CompletedTask;
     }
 }
+
+public sealed class SahteSaat(DateOnly baslangic) : TimeProvider
+{
+    public DateOnly Bugun { get; private set; } = baslangic;
+
+    public void Ilerle(int gun) => Bugun = Bugun.AddDays(gun);
+
+    public override DateTimeOffset GetUtcNow()
+        => new(Bugun.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+}

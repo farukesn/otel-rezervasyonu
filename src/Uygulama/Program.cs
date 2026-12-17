@@ -21,7 +21,10 @@ builder.Logging.ClearProviders();
 builder.Logging.AddSimpleConsole(o => o.SingleLine = true);
 
 builder.Services.Configure<DepoAyarlari>(builder.Configuration.GetSection("Depo"));
+builder.Services.Configure<OtelAyarlari>(builder.Configuration.GetSection("Otel"));
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(typeof(IDepo<>), typeof(JsonDepo<>));
+builder.Services.AddSingleton<TarihDenetleyicisi>();
 builder.Services.AddSingleton<OdaServisi>();
 builder.Services.AddSingleton<MisafirServisi>();
 builder.Services.AddSingleton<Menu>();
