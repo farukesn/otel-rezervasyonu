@@ -25,6 +25,7 @@ public sealed class Menu(
             Console.WriteLine("5) Misafirleri Listele");
             Console.WriteLine("6) Rezervasyon Oluştur");
             Console.WriteLine("7) Rezervasyonları Listele");
+            Console.WriteLine("8) Giriş / Çıkış / İptal İşlemleri");
             Console.WriteLine("0) Çıkış");
             Console.Write("Seçiminiz: ");
 
@@ -54,6 +55,9 @@ public sealed class Menu(
                     break;
                 case "7":
                     await RezervasyonlariListeleEkraniAsync(iptal);
+                    break;
+                case "8":
+                    await KonaklamaDurumEkraniAsync(iptal);
                     break;
                 default:
                     Console.WriteLine("Geçersiz seçim.");
@@ -305,6 +309,44 @@ public sealed class Menu(
             Console.WriteLine(
                 $"#{r.Kod} | Oda {r.OdaNumarasi} | Misafir: {r.MisafirKimlikNo} | {r.KisiSayisi} Kişi | {r.GirisTarihi:yyyy-MM-dd} -> {r.CikisTarihi:yyyy-MM-dd} ({r.GeceSayisi} Gece) | {FiyatMetni(r.ToplamTutar)} TL | Durum: {RezervasyonDurumMetni(r.Durum)}");
         }
+    }
+
+    private async Task KonaklamaDurumEkraniAsync(CancellationToken iptal)
+    {
+        Console.Write("Rezervasyon Kodu (ör. RZ-1001): ");
+        string? kod = Console.ReadLine()?.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(kod))
+        {
+            Console.WriteLine("Hata: Rezervasyon kodu boş bırakılamaz.");
+            return;
+        }
+
+        Console.WriteLine("İşlem: 1) Otele Giriş (Check-in)  2) Otelden Çıkış (Check-out)  3) Rezervasyon İptali");
+        Console.Write("Seçiminiz: ");
+        string? islem = Console.ReadLine()?.Trim();
+
+        Sonuc<Rezervasyon>? sonuc = islem switch
+        {
+            "1" => await rezervasyonlar.GirisYapAsync(kod, iptal),
+            "2" => await rezervasyonlar.CikisYapAsync(kod, iptal),
+            "3" => await rezervasyonlar.IptalEtAsync(kod, iptal),
+            _ => null,
+        };
+
+        if (sonuc is null)
+        {
+            Console.WriteLine("Hata: Geçersiz işlem seçimi.");
+            return;
+        }
+
+        string mesaj = sonuc switch
+        {
+            Basarili<Rezervasyon>(var r) =>
+                $"Rezervasyon güncellendi: #{r.Kod} | Oda {r.OdaNumarasi} | Yeni Durum: {RezervasyonDurumMetni(r.Durum)}",
+            Hatali<Rezervasyon>(var neden) => $"İşlem başarısız: {neden}",
+            _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
+        };
+        Console.WriteLine(mesaj);
     }
 
     private static bool TarihOku(string? girdi, out DateOnly tarih)

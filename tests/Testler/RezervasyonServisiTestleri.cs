@@ -173,4 +173,141 @@ public sealed class RezervasyonServisiTestleri
         Assert.IsType<Hatali<Rezervasyon>>(gecmisSonuc);
         Assert.IsType<Hatali<Rezervasyon>>(uzunKonaklamaSonucu);
     }
+
+    [Fact]
+    public async Task Giris_gunu_geldiginde_onayli_rezervasyona_giris_ve_ardindan_cikis_yapilabilir()
+    {
+        var servis = ServisKur();
+        await TemelOdaVeMisafirHazirlaAsync();
+        await servis.OlusturAsync(204, "12345678901", 2, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 23));
+
+        _saat.Ilerle(3);
+        var girisSonucu = await servis.GirisYapAsync("rz-1001");
+
+        var girisYapilan = Assert.IsType<Basarili<Rezervasyon>>(girisSonucu).Deger;
+        Assert.Equal(RezervasyonDurumu.GirisYapildi, girisYapilan.Durum);
+
+        _saat.Ilerle(3);
+        var cikisSonucu = await servis.CikisYapAsync("RZ-1001");
+
+        var tamamlanan = Assert.IsType<Basarili<Rezervasyon>>(cikisSonucu).Deger;
+        Assert.Equal(RezervasyonDurumu.Tamamlandi, tamamlanan.Durum);
+        Assert.Equal(RezervasyonDurumu.Tamamlandi, Assert.Single(await _rezervasyonDeposu.OkuAsync()).Durum);
+    }
+
+    [Fact]
+    public async Task Giris_gununden_once_veya_konaklama_suresi_gectikten_sonra_giris_yapilamaz()
+    {
+        var servis = ServisKur();
+        await TemelOdaVeMisafirHazirlaAsync();
+        await servis.OlusturAsync(204, "12345678901", 2, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 22));
+
+        var erkenSonuc = await servis.GirisYapAsync("RZ-1001");
+        Assert.IsType<Hatali<Rezervasyon>>(erkenSonuc);
+
+        _saat.Ilerle(5);
+        var gecSonuc = await servis.GirisYapAsync("RZ-1001");
+        Assert.IsType<Hatali<Rezervasyon>>(gecSonuc);
+    }
+
+    [Theory]
+    [InlineData(RezervasyonDurumu.GirisYapildi)]
+    [InlineData(RezervasyonDurumu.Tamamlandi)]
+    [InlineData(RezervasyonDurumu.IptalEdildi)]
+    public async Task Onayli_olmayan_rezervasyona_giris_yapilamaz(RezervasyonDurumu mevcutDurum)
+    {
+        var servis = ServisKur();
+        await _rezervasyonDeposu.YazAsync(
+        [
+            new Rezervasyon(
+                "RZ-1001",
+                204,
+                "12345678901",
+                2,
+                new DateOnly(2026, 12, 17),
+                new DateOnly(2026, 12, 20),
+                9600m,
+                mevcutDurum),
+        ]);
+
+        var sonuc = await servis.GirisYapAsync("RZ-1001");
+        Assert.IsType<Hatali<Rezervasyon>>(sonuc);
+    }
+
+    [Theory]
+    [InlineData(RezervasyonDurumu.Onaylandi)]
+    [InlineData(RezervasyonDurumu.Tamamlandi)]
+    [InlineData(RezervasyonDurumu.IptalEdildi)]
+    public async Task Giris_yapilmamis_veya_kapanmis_rezervasyona_cikis_yapilamaz(RezervasyonDurumu mevcutDurum)
+    {
+        var servis = ServisKur();
+        await _rezervasyonDeposu.YazAsync(
+        [
+            new Rezervasyon(
+                "RZ-1001",
+                204,
+                "12345678901",
+                2,
+                new DateOnly(2026, 12, 17),
+                new DateOnly(2026, 12, 20),
+                9600m,
+                mevcutDurum),
+        ]);
+
+        var sonuc = await servis.CikisYapAsync("RZ-1001");
+        Assert.IsType<Hatali<Rezervasyon>>(sonuc);
+    }
+
+    [Fact]
+    public async Task Onayli_rezervasyon_iptal_edilebilir_ve_oda_ayni_tarihte_yeni_rezervasyona_acilir()
+    {
+        var servis = ServisKur();
+        await TemelOdaVeMisafirHazirlaAsync();
+        await servis.OlusturAsync(204, "12345678901", 2, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 23));
+
+        var iptalSonucu = await servis.IptalEtAsync("RZ-1001");
+
+        Assert.Equal(RezervasyonDurumu.IptalEdildi, Assert.IsType<Basarili<Rezervasyon>>(iptalSonucu).Deger.Durum);
+
+        var yeniSonuc = await servis.OlusturAsync(204, "12345678901", 2, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 23));
+        Assert.Equal("RZ-1002", Assert.IsType<Basarili<Rezervasyon>>(yeniSonuc).Deger.Kod);
+    }
+
+    [Theory]
+    [InlineData(RezervasyonDurumu.GirisYapildi)]
+    [InlineData(RezervasyonDurumu.Tamamlandi)]
+    [InlineData(RezervasyonDurumu.IptalEdildi)]
+    public async Task Giris_yapilmis_tamamlanmis_veya_iptal_edilmis_rezervasyon_iptal_edilemez(RezervasyonDurumu mevcutDurum)
+    {
+        var servis = ServisKur();
+        await _rezervasyonDeposu.YazAsync(
+        [
+            new Rezervasyon(
+                "RZ-1001",
+                204,
+                "12345678901",
+                2,
+                new DateOnly(2026, 12, 20),
+                new DateOnly(2026, 12, 23),
+                9600m,
+                mevcutDurum),
+        ]);
+
+        var sonuc = await servis.IptalEtAsync("RZ-1001");
+        Assert.IsType<Hatali<Rezervasyon>>(sonuc);
+    }
+
+    [Fact]
+    public async Task Olmayan_rezervasyon_kodu_hatali_sonuc_bos_kod_koruma_cumlesi_uretir()
+    {
+        var servis = ServisKur();
+
+        Assert.IsType<Hatali<Rezervasyon>>(await servis.GirisYapAsync("RZ-9999"));
+        Assert.IsType<Hatali<Rezervasyon>>(await servis.CikisYapAsync("RZ-9999"));
+        Assert.IsType<Hatali<Rezervasyon>>(await servis.IptalEtAsync("RZ-9999"));
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => servis.GirisYapAsync(" "));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => servis.CikisYapAsync(""));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => servis.IptalEtAsync(null!));
+    }
 }

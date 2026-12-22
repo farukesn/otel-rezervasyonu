@@ -107,6 +107,121 @@ public sealed class RezervasyonServisi(
             .ToList();
     }
 
+    public async Task<Sonuc<Rezervasyon>> GirisYapAsync(string kod, CancellationToken iptal = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(kod);
+
+        string temizKod = kod.Trim();
+        var rezervasyonlar = await rezervasyonDeposu.OkuAsync(iptal);
+
+        var mevcut = rezervasyonlar.FirstOrDefault(r =>
+            string.Equals(r.Kod, temizKod, StringComparison.OrdinalIgnoreCase));
+
+        if (mevcut is null)
+            return new Hatali<Rezervasyon>($"{temizKod} kodlu rezervasyon bulunamadı.");
+
+        string? durumHatasi = mevcut.Durum switch
+        {
+            RezervasyonDurumu.Onaylandi => null,
+            RezervasyonDurumu.GirisYapildi => "Bu rezervasyona zaten giriş yapılmış.",
+            RezervasyonDurumu.Tamamlandi => "Tamamlanmış rezervasyona tekrar giriş yapılamaz.",
+            RezervasyonDurumu.IptalEdildi => "İptal edilmiş rezervasyona giriş yapılamaz.",
+            _ => "Geçersiz rezervasyon durumu.",
+        };
+
+        if (durumHatasi is not null)
+            return new Hatali<Rezervasyon>(durumHatasi);
+
+        Sonuc<DateOnly> tarihKontrolu = tarihDenetleyicisi.GirisYapilabilirMi(mevcut.GirisTarihi, mevcut.CikisTarihi);
+        if (tarihKontrolu is Hatali<DateOnly>(var tarihNedeni))
+            return new Hatali<Rezervasyon>(tarihNedeni);
+
+        var guncel = mevcut with { Durum = RezervasyonDurumu.GirisYapildi };
+        await KaydiGuncelleAsync(rezervasyonlar, guncel, iptal);
+
+        gunluk.LogInformation("Otele giriş (Check-in) yapıldı: {Kod} (Oda {OdaNumarasi})", guncel.Kod, guncel.OdaNumarasi);
+        return new Basarili<Rezervasyon>(guncel);
+    }
+
+    public async Task<Sonuc<Rezervasyon>> CikisYapAsync(string kod, CancellationToken iptal = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(kod);
+
+        string temizKod = kod.Trim();
+        var rezervasyonlar = await rezervasyonDeposu.OkuAsync(iptal);
+
+        var mevcut = rezervasyonlar.FirstOrDefault(r =>
+            string.Equals(r.Kod, temizKod, StringComparison.OrdinalIgnoreCase));
+
+        if (mevcut is null)
+            return new Hatali<Rezervasyon>($"{temizKod} kodlu rezervasyon bulunamadı.");
+
+        string? durumHatasi = mevcut.Durum switch
+        {
+            RezervasyonDurumu.GirisYapildi => null,
+            RezervasyonDurumu.Onaylandi => "Henüz giriş yapılmamış rezervasyona çıkış yapılamaz.",
+            RezervasyonDurumu.Tamamlandi => "Bu rezervasyonun çıkışı zaten yapılmış.",
+            RezervasyonDurumu.IptalEdildi => "İptal edilmiş rezervasyona çıkış yapılamaz.",
+            _ => "Geçersiz rezervasyon durumu.",
+        };
+
+        if (durumHatasi is not null)
+            return new Hatali<Rezervasyon>(durumHatasi);
+
+        var guncel = mevcut with { Durum = RezervasyonDurumu.Tamamlandi };
+        await KaydiGuncelleAsync(rezervasyonlar, guncel, iptal);
+
+        gunluk.LogInformation("Otelden çıkış (Check-out) yapıldı: {Kod} (Oda {OdaNumarasi})", guncel.Kod, guncel.OdaNumarasi);
+        return new Basarili<Rezervasyon>(guncel);
+    }
+
+    public async Task<Sonuc<Rezervasyon>> IptalEtAsync(string kod, CancellationToken iptal = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(kod);
+
+        string temizKod = kod.Trim();
+        var rezervasyonlar = await rezervasyonDeposu.OkuAsync(iptal);
+
+        var mevcut = rezervasyonlar.FirstOrDefault(r =>
+            string.Equals(r.Kod, temizKod, StringComparison.OrdinalIgnoreCase));
+
+        if (mevcut is null)
+            return new Hatali<Rezervasyon>($"{temizKod} kodlu rezervasyon bulunamadı.");
+
+        string? durumHatasi = mevcut.Durum switch
+        {
+            RezervasyonDurumu.Onaylandi => null,
+            RezervasyonDurumu.GirisYapildi => "Otele giriş yapılmış konaklama iptal edilemez; çıkış işlemi yapınız.",
+            RezervasyonDurumu.Tamamlandi => "Tamamlanmış rezervasyon iptal edilemez.",
+            RezervasyonDurumu.IptalEdildi => "Bu rezervasyon zaten iptal edilmiş.",
+            _ => "Geçersiz rezervasyon durumu.",
+        };
+
+        if (durumHatasi is not null)
+            return new Hatali<Rezervasyon>(durumHatasi);
+
+        if (tarihDenetleyicisi.Bugun >= mevcut.CikisTarihi)
+            return new Hatali<Rezervasyon>("Konaklama süresi geçmiş rezervasyon iptal edilemez.");
+
+        var guncel = mevcut with { Durum = RezervasyonDurumu.IptalEdildi };
+        await KaydiGuncelleAsync(rezervasyonlar, guncel, iptal);
+
+        gunluk.LogInformation("Rezervasyon iptal edildi: {Kod} (Oda {OdaNumarasi})", guncel.Kod, guncel.OdaNumarasi);
+        return new Basarili<Rezervasyon>(guncel);
+    }
+
+    private async Task KaydiGuncelleAsync(
+        IReadOnlyList<Rezervasyon> mevcutListe,
+        Rezervasyon guncelKayit,
+        CancellationToken iptal)
+    {
+        var yeniListe = mevcutListe
+            .Select(r => string.Equals(r.Kod, guncelKayit.Kod, StringComparison.OrdinalIgnoreCase) ? guncelKayit : r)
+            .ToList();
+
+        await rezervasyonDeposu.YazAsync(yeniListe, iptal);
+    }
+
     private static string SonrakiRezervasyonKodu(IReadOnlyList<Rezervasyon> mevcutlar)
     {
         int enBuyukNo = 1000;
