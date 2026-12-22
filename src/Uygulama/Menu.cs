@@ -13,59 +13,72 @@ public sealed class Menu(
     public async Task CalistirAsync(CancellationToken iptal)
     {
         gunluk.LogInformation("Uygulama başladı");
+        rezervasyonlar.DolulukEsigiAsildi += DolulukUyarisiYazdir;
 
-        while (!iptal.IsCancellationRequested)
+        try
         {
-            Console.WriteLine();
-            Console.WriteLine("=== Otel Rezervasyon Sistemi ===");
-            Console.WriteLine("1) Oda Ekle");
-            Console.WriteLine("2) Odaları Listele");
-            Console.WriteLine("3) Oda Bakım Durumu Değiştir");
-            Console.WriteLine("4) Misafir Kaydet");
-            Console.WriteLine("5) Misafirleri Listele");
-            Console.WriteLine("6) Rezervasyon Oluştur");
-            Console.WriteLine("7) Rezervasyonları Listele");
-            Console.WriteLine("8) Giriş / Çıkış / İptal İşlemleri");
-            Console.WriteLine("0) Çıkış");
-            Console.Write("Seçiminiz: ");
-
-            string? secim = Console.ReadLine();
-            if (secim is null or "0")
-                break;
-
-            switch (secim.Trim())
+            while (!iptal.IsCancellationRequested)
             {
-                case "1":
-                    await OdaEkleEkraniAsync(iptal);
+                Console.WriteLine();
+                Console.WriteLine("=== Otel Rezervasyon Sistemi ===");
+                Console.WriteLine("1) Oda Ekle");
+                Console.WriteLine("2) Odaları Listele");
+                Console.WriteLine("3) Oda Bakım Durumu Değiştir");
+                Console.WriteLine("4) Misafir Kaydet");
+                Console.WriteLine("5) Misafirleri Listele");
+                Console.WriteLine("6) Rezervasyon Oluştur");
+                Console.WriteLine("7) Rezervasyonları Listele");
+                Console.WriteLine("8) Giriş / Çıkış / İptal İşlemleri");
+                Console.WriteLine("0) Çıkış");
+                Console.Write("Seçiminiz: ");
+
+                string? secim = Console.ReadLine();
+                if (secim is null or "0")
                     break;
-                case "2":
-                    await OdalariListeleEkraniAsync(iptal);
-                    break;
-                case "3":
-                    await OdaDurumDegistirEkraniAsync(iptal);
-                    break;
-                case "4":
-                    await MisafirKaydetEkraniAsync(iptal);
-                    break;
-                case "5":
-                    await MisafirleriListeleEkraniAsync(iptal);
-                    break;
-                case "6":
-                    await RezervasyonOlusturEkraniAsync(iptal);
-                    break;
-                case "7":
-                    await RezervasyonlariListeleEkraniAsync(iptal);
-                    break;
-                case "8":
-                    await KonaklamaDurumEkraniAsync(iptal);
-                    break;
-                default:
-                    Console.WriteLine("Geçersiz seçim.");
-                    break;
+
+                switch (secim.Trim())
+                {
+                    case "1":
+                        await OdaEkleEkraniAsync(iptal);
+                        break;
+                    case "2":
+                        await OdalariListeleEkraniAsync(iptal);
+                        break;
+                    case "3":
+                        await OdaDurumDegistirEkraniAsync(iptal);
+                        break;
+                    case "4":
+                        await MisafirKaydetEkraniAsync(iptal);
+                        break;
+                    case "5":
+                        await MisafirleriListeleEkraniAsync(iptal);
+                        break;
+                    case "6":
+                        await RezervasyonOlusturEkraniAsync(iptal);
+                        break;
+                    case "7":
+                        await RezervasyonlariListeleEkraniAsync(iptal);
+                        break;
+                    case "8":
+                        await KonaklamaDurumEkraniAsync(iptal);
+                        break;
+                    default:
+                        Console.WriteLine("Geçersiz seçim.");
+                        break;
+                }
             }
         }
+        finally
+        {
+            rezervasyonlar.DolulukEsigiAsildi -= DolulukUyarisiYazdir;
+            gunluk.LogInformation("Uygulama kapanıyor");
+        }
+    }
 
-        gunluk.LogInformation("Uygulama kapanıyor");
+    private static void DolulukUyarisiYazdir(DolulukUyarisi uyari)
+    {
+        Console.WriteLine(
+            $"[UYARI] Seçilen tarihlerde aktif oda doluluk oranı %{uyari.DolulukYuzdesi} ({uyari.DoluOdaSayisi}/{uyari.AktifOdaSayisi} oda) ile %{uyari.EsikYuzdesi} eşiğini aştı!");
     }
 
     private async Task OdaEkleEkraniAsync(CancellationToken iptal)

@@ -1,15 +1,27 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Cekirdek;
+
+public sealed record DolulukUyarisi(
+    DateOnly GirisTarihi,
+    DateOnly CikisTarihi,
+    int DoluOdaSayisi,
+    int AktifOdaSayisi,
+    int DolulukYuzdesi,
+    int EsikYuzdesi);
 
 public sealed class RezervasyonServisi(
     IDepo<Rezervasyon> rezervasyonDeposu,
     IDepo<Oda> odaDeposu,
     IDepo<Misafir> misafirDeposu,
     TarihDenetleyicisi tarihDenetleyicisi,
+    IOptions<OtelAyarlari> secenekler,
     ILogger<RezervasyonServisi> gunluk)
 {
+    public event Action<DolulukUyarisi>? DolulukEsigiAsildi;
+
     public static bool TarihlerCakisiyorMu(
         DateOnly ilkGiris,
         DateOnly ilkCikis,
@@ -82,7 +94,8 @@ public sealed class RezervasyonServisi(
             cikisTarihi,
             toplamTutar);
 
-        await rezervasyonDeposu.YazAsync([.. rezervasyonlar, yeniRezervasyon], iptal);
+        Rezervasyon[] guncelRezervasyonlar = [.. rezervasyonlar, yeniRezervasyon];
+        await rezervasyonDeposu.YazAsync(guncelRezervasyonlar, iptal);
 
         gunluk.LogInformation(
             "Rezervasyon oluşturuldu: {Kod} | Oda {OdaNumarasi} | Misafir {MisafirKimlikNo} | {Giris} -> {Cikis} ({GeceSayisi} gece) | Tutar: {ToplamTutar}",
@@ -93,6 +106,8 @@ public sealed class RezervasyonServisi(
             yeniRezervasyon.CikisTarihi,
             yeniRezervasyon.GeceSayisi,
             yeniRezervasyon.ToplamTutar);
+
+        DolulukEsiginiDenetle(odalar, guncelRezervasyonlar, girisTarihi, cikisTarihi);
 
         return new Basarili<Rezervasyon>(yeniRezervasyon);
     }
@@ -208,6 +223,53 @@ public sealed class RezervasyonServisi(
 
         gunluk.LogInformation("Rezervasyon iptal edildi: {Kod} (Oda {OdaNumarasi})", guncel.Kod, guncel.OdaNumarasi);
         return new Basarili<Rezervasyon>(guncel);
+    }
+
+    private void DolulukEsiginiDenetle(
+        IReadOnlyList<Oda> odalar,
+        IReadOnlyList<Rezervasyon> rezervasyonlar,
+        DateOnly girisTarihi,
+        DateOnly cikisTarihi)
+    {
+        var aktifOdaNumaralari = odalar
+            .Where(o => o.Durum == OdaDurumu.Aktif)
+            .Select(o => o.Numara)
+            .ToHashSet();
+
+        if (aktifOdaNumaralari.Count == 0)
+            return;
+
+        int doluOdaSayisi = rezervasyonlar
+            .Where(r =>
+                aktifOdaNumaralari.Contains(r.OdaNumarasi) &&
+                r.Durum is RezervasyonDurumu.Onaylandi or RezervasyonDurumu.GirisYapildi &&
+                TarihlerCakisiyorMu(girisTarihi, cikisTarihi, r.GirisTarihi, r.CikisTarihi))
+            .Select(r => r.OdaNumarasi)
+            .Distinct()
+            .Count();
+
+        int dolulukYuzdesi = (int)Math.Round(
+            doluOdaSayisi * 100.0 / aktifOdaNumaralari.Count,
+            MidpointRounding.AwayFromZero);
+
+        int esikYuzdesi = secenekler.Value.DolulukUyariYuzdesi;
+        if (dolulukYuzdesi >= esikYuzdesi)
+        {
+            gunluk.LogWarning(
+                "Doluluk eşiği aşıldı: %{DolulukYuzdesi} ({DoluOda}/{AktifOda}), eşik: %{EsikYuzdesi}",
+                dolulukYuzdesi,
+                doluOdaSayisi,
+                aktifOdaNumaralari.Count,
+                esikYuzdesi);
+
+            DolulukEsigiAsildi?.Invoke(new DolulukUyarisi(
+                girisTarihi,
+                cikisTarihi,
+                doluOdaSayisi,
+                aktifOdaNumaralari.Count,
+                dolulukYuzdesi,
+                esikYuzdesi));
+        }
     }
 
     private async Task KaydiGuncelleAsync(

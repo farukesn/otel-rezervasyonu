@@ -13,12 +13,14 @@ public sealed class RezervasyonServisiTestleri
 
     private RezervasyonServisi ServisKur(OtelAyarlari? ayar = null)
     {
-        var tarihDenetleyicisi = new TarihDenetleyicisi(_saat, Options.Create(ayar ?? new OtelAyarlari()));
+        var secenekler = Options.Create(ayar ?? new OtelAyarlari());
+        var tarihDenetleyicisi = new TarihDenetleyicisi(_saat, secenekler);
         return new RezervasyonServisi(
             _rezervasyonDeposu,
             _odaDeposu,
             _misafirDeposu,
             tarihDenetleyicisi,
+            secenekler,
             NullLogger<RezervasyonServisi>.Instance);
     }
 
@@ -309,5 +311,61 @@ public sealed class RezervasyonServisiTestleri
         await Assert.ThrowsAnyAsync<ArgumentException>(() => servis.GirisYapAsync(" "));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => servis.CikisYapAsync(""));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => servis.IptalEtAsync(null!));
+    }
+
+    [Fact]
+    public async Task Doluluk_orani_esige_ulastiginda_DolulukEsigiAsildi_olayi_tetiklenir_bakimdaki_oda_sayilmaz()
+    {
+        var servis = ServisKur(new OtelAyarlari { DolulukUyariYuzdesi = 75 });
+        await _odaDeposu.YazAsync(
+        [
+            new Oda(101, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m),
+            new Oda(102, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m),
+            new Oda(103, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m),
+            new Oda(104, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m),
+            new Oda(105, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m, OdaDurumu.Bakimda),
+        ]);
+        await _misafirDeposu.YazAsync([new Misafir("12345678901", "Faruk Esen", "05551112233")]);
+
+        DolulukUyarisi? yakalananUyari = null;
+        servis.DolulukEsigiAsildi += uyari => yakalananUyari = uyari;
+
+        var giris = new DateOnly(2026, 12, 20);
+        var cikis = new DateOnly(2026, 12, 22);
+
+        await servis.OlusturAsync(101, "12345678901", 1, giris, cikis);
+        await servis.OlusturAsync(102, "12345678901", 1, giris, cikis);
+        Assert.Null(yakalananUyari);
+
+        await servis.OlusturAsync(103, "12345678901", 1, giris, cikis);
+
+        Assert.NotNull(yakalananUyari);
+        Assert.Equal(3, yakalananUyari.DoluOdaSayisi);
+        Assert.Equal(4, yakalananUyari.AktifOdaSayisi);
+        Assert.Equal(75, yakalananUyari.DolulukYuzdesi);
+        Assert.Equal(75, yakalananUyari.EsikYuzdesi);
+    }
+
+    [Fact]
+    public async Task Olaydan_ayrilan_abone_sonraki_rezervasyonlarda_cagrilmaz()
+    {
+        var servis = ServisKur(new OtelAyarlari { DolulukUyariYuzdesi = 50 });
+        await _odaDeposu.YazAsync(
+        [
+            new Oda(101, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m),
+            new Oda(102, OdaSinifi.Standart, ManzaraTipi.Sehir, 2, 1000m),
+        ]);
+        await _misafirDeposu.YazAsync([new Misafir("12345678901", "Faruk Esen", "05551112233")]);
+
+        int bildirimSayisi = 0;
+        Action<DolulukUyarisi> dinleyici = _ => bildirimSayisi++;
+
+        servis.DolulukEsigiAsildi += dinleyici;
+        await servis.OlusturAsync(101, "12345678901", 1, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 22));
+        Assert.Equal(1, bildirimSayisi);
+
+        servis.DolulukEsigiAsildi -= dinleyici;
+        await servis.OlusturAsync(102, "12345678901", 1, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 22));
+        Assert.Equal(1, bildirimSayisi);
     }
 }
