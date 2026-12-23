@@ -28,6 +28,7 @@ builder.Services.AddSingleton<TarihDenetleyicisi>();
 builder.Services.AddSingleton<OdaServisi>();
 builder.Services.AddSingleton<MisafirServisi>();
 builder.Services.AddSingleton<RezervasyonServisi>();
+builder.Services.AddSingleton<OrnekVeriYukleyici>();
 builder.Services.AddSingleton<Menu>();
 
 using var host = builder.Build();
@@ -39,4 +40,5 @@ Console.CancelKeyPress += (_, e) =>
     iptal.Cancel();
 };
 
+await host.Services.GetRequiredService<OrnekVeriYukleyici>().BosIseYukleAsync(iptal.Token);
 await host.Services.GetRequiredService<Menu>().CalistirAsync(iptal.Token);
