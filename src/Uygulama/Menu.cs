@@ -26,9 +26,11 @@ public sealed class Menu(
                 Console.WriteLine("3) Oda Bakım Durumu Değiştir");
                 Console.WriteLine("4) Misafir Kaydet");
                 Console.WriteLine("5) Misafirleri Listele");
-                Console.WriteLine("6) Rezervasyon Oluştur");
-                Console.WriteLine("7) Rezervasyonları Listele");
-                Console.WriteLine("8) Giriş / Çıkış / İptal İşlemleri");
+                Console.WriteLine("6) Müsait Oda Ara");
+                Console.WriteLine("7) Rezervasyon Oluştur");
+                Console.WriteLine("8) Rezervasyonları Listele");
+                Console.WriteLine("9) Giriş / Çıkış / İptal İşlemleri");
+                Console.WriteLine("10) Raporlar");
                 Console.WriteLine("0) Çıkış");
                 Console.Write("Seçiminiz: ");
 
@@ -54,13 +56,19 @@ public sealed class Menu(
                         await MisafirleriListeleEkraniAsync(iptal);
                         break;
                     case "6":
-                        await RezervasyonOlusturEkraniAsync(iptal);
+                        await MusaitOdaAraEkraniAsync(iptal);
                         break;
                     case "7":
-                        await RezervasyonlariListeleEkraniAsync(iptal);
+                        await RezervasyonOlusturEkraniAsync(iptal);
                         break;
                     case "8":
+                        await RezervasyonlariListeleEkraniAsync(iptal);
+                        break;
+                    case "9":
                         await KonaklamaDurumEkraniAsync(iptal);
+                        break;
+                    case "10":
+                        await RaporlarEkraniAsync(iptal);
                         break;
                     default:
                         Console.WriteLine("Geçersiz seçim.");
@@ -251,6 +259,94 @@ public sealed class Menu(
         }
     }
 
+    private async Task MusaitOdaAraEkraniAsync(CancellationToken iptal)
+    {
+        Console.Write("Giriş Tarihi (yyyy-AA-gg): ");
+        if (!TarihOku(Console.ReadLine(), out DateOnly girisTarihi))
+        {
+            Console.WriteLine("Hata: Giriş tarihini yyyy-AA-gg biçiminde giriniz.");
+            return;
+        }
+
+        Console.Write("Çıkış Tarihi (yyyy-AA-gg): ");
+        if (!TarihOku(Console.ReadLine(), out DateOnly cikisTarihi))
+        {
+            Console.WriteLine("Hata: Çıkış tarihini yyyy-AA-gg biçiminde giriniz.");
+            return;
+        }
+
+        Console.Write("En Az Kişi Sayısı (varsayılan 1): ");
+        string? kisiMetni = Console.ReadLine()?.Trim();
+        int enAzKapasite = 1;
+        if (!string.IsNullOrEmpty(kisiMetni) &&
+            (!int.TryParse(kisiMetni, CultureInfo.InvariantCulture, out enAzKapasite) || enAzKapasite <= 0))
+        {
+            Console.WriteLine("Hata: Kişi sayısı pozitif bir tam sayı olmalıdır.");
+            return;
+        }
+
+        Console.WriteLine("Oda Sınıfı Filtresi: Boş/0) Hepsi  1) Standart  2) Lüks  3) Suit");
+        Console.Write("Seçiminiz: ");
+        string? sinifSecimi = Console.ReadLine()?.Trim();
+        OdaSinifi? sinifFiltresi = sinifSecimi switch
+        {
+            null or "" or "0" => null,
+            "1" => OdaSinifi.Standart,
+            "2" => OdaSinifi.Luks,
+            "3" => OdaSinifi.Suit,
+            _ => null,
+        };
+        if (sinifSecimi is not (null or "" or "0" or "1" or "2" or "3"))
+        {
+            Console.WriteLine("Hata: Geçersiz sınıf filtresi.");
+            return;
+        }
+
+        Console.WriteLine("Manzara Filtresi: Boş/0) Hepsi  1) Şehir Manzaralı  2) Deniz Manzaralı");
+        Console.Write("Seçiminiz: ");
+        string? manzaraSecimi = Console.ReadLine()?.Trim();
+        ManzaraTipi? manzaraFiltresi = manzaraSecimi switch
+        {
+            null or "" or "0" => null,
+            "1" => ManzaraTipi.Sehir,
+            "2" => ManzaraTipi.Deniz,
+            _ => null,
+        };
+        if (manzaraSecimi is not (null or "" or "0" or "1" or "2"))
+        {
+            Console.WriteLine("Hata: Geçersiz manzara filtresi.");
+            return;
+        }
+
+        var sonuc = await rezervasyonlar.MusaitOdalariAraAsync(
+            girisTarihi,
+            cikisTarihi,
+            enAzKapasite,
+            sinifFiltresi,
+            manzaraFiltresi,
+            iptal);
+
+        if (sonuc is Hatali<IReadOnlyList<MusaitOdaSecenegi>>(var neden))
+        {
+            Console.WriteLine($"İşlem başarısız: {neden}");
+            return;
+        }
+
+        var secenekler = ((Basarili<IReadOnlyList<MusaitOdaSecenegi>>)sonuc).Deger;
+        if (secenekler.Count == 0)
+        {
+            Console.WriteLine("Seçilen kriterlere uygun müsait oda bulunamadı.");
+            return;
+        }
+
+        Console.WriteLine($"--- Müsait Odalar ({secenekler.Count}) ---");
+        foreach (var s in secenekler)
+        {
+            Console.WriteLine(
+                $"Oda {s.Oda.Numara} | {SinifMetni(s.Oda.Sinif)} | {ManzaraMetni(s.Oda.Manzara)} | {s.Oda.Kapasite} Kişi | Gecelik Net: {FiyatMetni(s.GecelikNetUcret)} TL | Toplam Konaklama: {FiyatMetni(s.ToplamTutar)} TL");
+        }
+    }
+
     private async Task RezervasyonOlusturEkraniAsync(CancellationToken iptal)
     {
         Console.Write("Oda Numarası: ");
@@ -360,6 +456,76 @@ public sealed class Menu(
             _ => throw new InvalidOperationException("Bilinmeyen sonuç tipi."),
         };
         Console.WriteLine(mesaj);
+    }
+
+    private async Task RaporlarEkraniAsync(CancellationToken iptal)
+    {
+        Console.WriteLine("Rapor Seçimi: 1) Oda Sınıfı ve Manzaraya Göre Gelir Özeti  2) Günlük Giriş / Çıkış Listesi");
+        Console.Write("Seçiminiz: ");
+        string? raporSecimi = Console.ReadLine()?.Trim();
+
+        switch (raporSecimi)
+        {
+            case "1":
+                await GelirOzetiRaporuYazdirAsync(iptal);
+                break;
+            case "2":
+                await GunlukGirisCikisRaporuYazdirAsync(iptal);
+                break;
+            default:
+                Console.WriteLine("Hata: Geçersiz rapor seçimi.");
+                break;
+        }
+    }
+
+    private async Task GelirOzetiRaporuYazdirAsync(CancellationToken iptal)
+    {
+        var ozetler = await rezervasyonlar.SinifVeManzaraGelirOzetiAsync(iptal);
+        if (ozetler.Count == 0)
+        {
+            Console.WriteLine("Gelir raporu oluşturulacak aktif veya tamamlanmış rezervasyon bulunmuyor.");
+            return;
+        }
+
+        Console.WriteLine("--- Oda Sınıfı ve Manzaraya Göre Gelir Özeti ---");
+        foreach (var ozet in ozetler)
+        {
+            Console.WriteLine(
+                $"{SinifMetni(ozet.Sinif)} | {ManzaraMetni(ozet.Manzara)} | Rezervasyon: {ozet.RezervasyonSayisi} | Toplam Gece: {ozet.ToplamGece} | Gelir: {FiyatMetni(ozet.ToplamGelir)} TL");
+        }
+    }
+
+    private async Task GunlukGirisCikisRaporuYazdirAsync(CancellationToken iptal)
+    {
+        Console.Write("Rapor Tarihi (yyyy-AA-gg, bugün için boş bırakınız): ");
+        string? tarihMetni = Console.ReadLine()?.Trim();
+        DateOnly? secilenTarih = null;
+
+        if (!string.IsNullOrEmpty(tarihMetni))
+        {
+            if (!TarihOku(tarihMetni, out DateOnly okunanTarih))
+            {
+                Console.WriteLine("Hata: Tarihi yyyy-AA-gg biçiminde giriniz.");
+                return;
+            }
+
+            secilenTarih = okunanTarih;
+        }
+
+        var hareketler = await rezervasyonlar.GunlukGirisCikisRaporuAsync(secilenTarih, iptal);
+        if (hareketler.Count == 0)
+        {
+            Console.WriteLine("Seçilen gün için beklenen giriş veya çıkış hareketi bulunmuyor.");
+            return;
+        }
+
+        Console.WriteLine($"--- Günlük Giriş / Çıkış Hareketleri ({hareketler.Count}) ---");
+        foreach (var h in hareketler)
+        {
+            string tip = h.HareketTipi == GunlukHareketTipi.Giris ? "GİRİŞ" : "ÇIKIŞ";
+            Console.WriteLine(
+                $"[{tip}] Oda {h.OdaNumarasi} | #{h.RezervasyonKodu} | {h.MisafirAdSoyad} ({h.MisafirTelefon}) | {h.KisiSayisi} Kişi | Durum: {RezervasyonDurumMetni(h.Durum)}");
+        }
     }
 
     private static bool TarihOku(string? girdi, out DateOnly tarih)

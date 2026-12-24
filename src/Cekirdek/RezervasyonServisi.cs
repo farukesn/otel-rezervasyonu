@@ -225,6 +225,126 @@ public sealed class RezervasyonServisi(
         return new Basarili<Rezervasyon>(guncel);
     }
 
+    public async Task<Sonuc<IReadOnlyList<MusaitOdaSecenegi>>> MusaitOdalariAraAsync(
+        DateOnly girisTarihi,
+        DateOnly cikisTarihi,
+        int enAzKapasite = 1,
+        OdaSinifi? sinifFiltresi = null,
+        ManzaraTipi? manzaraFiltresi = null,
+        CancellationToken iptal = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(enAzKapasite);
+
+        Sonuc<int> tarihSonucu = tarihDenetleyicisi.RezervasyonTarihleriniDogrula(girisTarihi, cikisTarihi);
+        if (tarihSonucu is Hatali<int>(var tarihHatasi))
+            return new Hatali<IReadOnlyList<MusaitOdaSecenegi>>(tarihHatasi);
+
+        int geceSayisi = ((Basarili<int>)tarihSonucu).Deger;
+
+        var odalar = await odaDeposu.OkuAsync(iptal);
+        var rezervasyonlar = await rezervasyonDeposu.OkuAsync(iptal);
+
+        var doluOdaNumaralari = rezervasyonlar
+            .Where(r =>
+                r.Durum is RezervasyonDurumu.Onaylandi or RezervasyonDurumu.GirisYapildi &&
+                TarihlerCakisiyorMu(girisTarihi, cikisTarihi, r.GirisTarihi, r.CikisTarihi))
+            .Select(r => r.OdaNumarasi)
+            .ToHashSet();
+
+        var uygunOdalar = odalar
+            .Where(o =>
+                o.Durum == OdaDurumu.Aktif &&
+                o.Kapasite >= enAzKapasite &&
+                (sinifFiltresi is null || o.Sinif == sinifFiltresi.Value) &&
+                (manzaraFiltresi is null || o.Manzara == manzaraFiltresi.Value) &&
+                !doluOdaNumaralari.Contains(o.Numara))
+            .Select(o => new MusaitOdaSecenegi(
+                o,
+                FiyatHesaplayici.GecelikNetUcret(o),
+                FiyatHesaplayici.ToplamTutarHesapla(o, geceSayisi)))
+            .OrderBy(s => s.ToplamTutar)
+            .ThenBy(s => s.Oda.Numara)
+            .ToList();
+
+        return new Basarili<IReadOnlyList<MusaitOdaSecenegi>>(uygunOdalar);
+    }
+
+    public async Task<IReadOnlyList<KategoriGelirOzeti>> SinifVeManzaraGelirOzetiAsync(
+        CancellationToken iptal = default)
+    {
+        var odalar = await odaDeposu.OkuAsync(iptal);
+        var rezervasyonlar = await rezervasyonDeposu.OkuAsync(iptal);
+
+        var odaSozlugu = odalar.ToDictionary(o => o.Numara);
+
+        return rezervasyonlar
+            .Where(r => r.Durum != RezervasyonDurumu.IptalEdildi && odaSozlugu.ContainsKey(r.OdaNumarasi))
+            .GroupBy(r =>
+            {
+                var oda = odaSozlugu[r.OdaNumarasi];
+                return (oda.Sinif, oda.Manzara);
+            })
+            .Select(g => new KategoriGelirOzeti(
+                g.Key.Sinif,
+                g.Key.Manzara,
+                RezervasyonSayisi: g.Count(),
+                ToplamGece: g.Sum(r => r.GeceSayisi),
+                ToplamGelir: g.Sum(r => r.ToplamTutar)))
+            .OrderByDescending(ozet => ozet.ToplamGelir)
+            .ThenBy(ozet => ozet.Sinif)
+            .ThenBy(ozet => ozet.Manzara)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<GunlukHareketSatiri>> GunlukGirisCikisRaporuAsync(
+        DateOnly? tarih = null,
+        CancellationToken iptal = default)
+    {
+        DateOnly hedefGun = tarih ?? tarihDenetleyicisi.Bugun;
+
+        var rezervasyonlar = await rezervasyonDeposu.OkuAsync(iptal);
+        var misafirler = await misafirDeposu.OkuAsync(iptal);
+
+        var misafirSozlugu = misafirler.ToDictionary(
+            m => m.KimlikNo,
+            StringComparer.OrdinalIgnoreCase);
+
+        GunlukHareketSatiri SatirOlustur(Rezervasyon r, GunlukHareketTipi tip)
+        {
+            bool misafirBulundu = misafirSozlugu.TryGetValue(r.MisafirKimlikNo, out var misafir);
+            string adSoyad = misafirBulundu && misafir is not null ? misafir.AdSoyad : r.MisafirKimlikNo;
+            string telefon = misafirBulundu && misafir is not null ? misafir.Telefon : "-";
+
+            return new GunlukHareketSatiri(
+                tip,
+                r.Kod,
+                r.OdaNumarasi,
+                adSoyad,
+                telefon,
+                r.KisiSayisi,
+                r.Durum);
+        }
+
+        var girisler = rezervasyonlar
+            .Where(r =>
+                r.GirisTarihi == hedefGun &&
+                r.Durum is RezervasyonDurumu.Onaylandi or RezervasyonDurumu.GirisYapildi)
+            .Select(r => SatirOlustur(r, GunlukHareketTipi.Giris));
+
+        var cikislar = rezervasyonlar
+            .Where(r =>
+                r.CikisTarihi == hedefGun &&
+                r.Durum is RezervasyonDurumu.GirisYapildi or RezervasyonDurumu.Tamamlandi)
+            .Select(r => SatirOlustur(r, GunlukHareketTipi.Cikis));
+
+        return girisler
+            .Concat(cikislar)
+            .OrderBy(s => s.HareketTipi)
+            .ThenBy(s => s.OdaNumarasi)
+            .ThenBy(s => s.RezervasyonKodu, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     private void DolulukEsiginiDenetle(
         IReadOnlyList<Oda> odalar,
         IReadOnlyList<Rezervasyon> rezervasyonlar,
